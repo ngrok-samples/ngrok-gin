@@ -27,9 +27,24 @@ package ngrokgin
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/gin-gonic/gin"
 	"golang.ngrok.com/ngrok/v2"
+)
+
+// Version is this package's own version, reported to ngrok as client info so
+// framework-tagged sessions show up as "ngrok-gin" rather than indistinguishable
+// from a raw golang.ngrok.com/ngrok/v2 user.
+const Version = "0.2.0"
+
+// agent is a package-level Agent tagged with this package's client info, used
+// in place of ngrok's own DefaultAgent (which ServeMany would otherwise reach
+// via the package-level ngrok.Listen) so every session this package opens
+// carries that tag.
+var agent, _ = ngrok.NewAgent(
+	ngrok.WithAuthtoken(os.Getenv("NGROK_AUTHTOKEN")),
+	ngrok.WithClientInfo("ngrok-gin", Version),
 )
 
 // Binding is the endpoint's ingress binding. Not part of ngrok's Traffic
@@ -97,7 +112,7 @@ func ServeMany(ctx context.Context, endpoints []Endpoint) error {
 
 	errCh := make(chan error, len(endpoints))
 	for _, ep := range endpoints {
-		ln, err := ngrok.Listen(ctx, endpointOptions(ep.Config)...)
+		ln, err := agent.Listen(ctx, endpointOptions(ep.Config)...)
 		if err != nil {
 			return err
 		}
