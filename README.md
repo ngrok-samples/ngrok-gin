@@ -69,7 +69,8 @@ See [`examples/with_config/main.go`](examples/with_config/main.go) for a working
 ## Multiple endpoints
 
 `ServeMany` opens one endpoint per [`Endpoint`], each with its own `*gin.Engine` and `Config`,
-all on a single agent, served concurrently:
+all on one agent session created for that call, served concurrently. Separate `Serve`/`ServeMany`
+calls each get their own session.
 
 ```go
 ngrokgin.ServeMany(context.Background(), []ngrokgin.Endpoint{
