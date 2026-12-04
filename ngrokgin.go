@@ -36,16 +36,7 @@ import (
 // Version is this package's own version, reported to ngrok as client info so
 // framework-tagged sessions show up as "ngrok-gin" rather than indistinguishable
 // from a raw golang.ngrok.com/ngrok/v2 user.
-const Version = "0.2.0"
-
-// agent is a package-level Agent tagged with this package's client info, used
-// in place of ngrok's own DefaultAgent (which ServeMany would otherwise reach
-// via the package-level ngrok.Listen) so every session this package opens
-// carries that tag.
-var agent, _ = ngrok.NewAgent(
-	ngrok.WithAuthtoken(os.Getenv("NGROK_AUTHTOKEN")),
-	ngrok.WithClientInfo("ngrok-gin", Version),
-)
+const Version = "0.2.1"
 
 // Binding is the endpoint's ingress binding. Not part of ngrok's Traffic
 // Policy — confirmed by checking the Traffic Policy actions reference
@@ -102,13 +93,30 @@ func Serve(ctx context.Context, router *gin.Engine, config Config) error {
 }
 
 // ServeMany opens one ngrok endpoint per entry in endpoints, all on a single
-// agent, and serves each endpoint's router concurrently. Blocks until every
-// listener closes or a connection-level error occurs, returning the first
-// such error.
+// agent session created for this call, and serves each endpoint's router
+// concurrently. Blocks until every listener closes or a connection-level error
+// occurs, returning the first such error. The session is disconnected on
+// return, which closes any listeners still open.
+//
+// Each call gets its own session, so separate Serve/ServeMany calls never
+// share one. That keeps validateConfigs' coverage exact: it checks every
+// endpoint that can share this session, and a same-URL claim from another
+// call is a cross-session conflict ngrok rejects loudly (ERR_NGROK_334).
 func ServeMany(ctx context.Context, endpoints []Endpoint) error {
 	if err := validateConfigs(endpoints); err != nil {
 		return err
 	}
+
+	// Read the authtoken at call time, not package init, so a token loaded
+	// into the environment inside main() (e.g. from a .env file) is seen.
+	agent, err := ngrok.NewAgent(
+		ngrok.WithAuthtoken(os.Getenv("NGROK_AUTHTOKEN")),
+		ngrok.WithClientInfo("ngrok-gin", Version),
+	)
+	if err != nil {
+		return err
+	}
+	defer agent.Disconnect()
 
 	errCh := make(chan error, len(endpoints))
 	for _, ep := range endpoints {
